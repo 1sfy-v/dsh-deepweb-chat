@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Chat mode · screen digests with isolated memory",
+    "description": "Adds an isolated Chat mode preset: local screen OCR reads visible DeepSeek web chats, then saves summaries into its own memory store ($DSH_HOME/whale-chat-memory). It only reads pixels visible on screen, never calls private chat APIs, and leaves the main whale memory untouched."
+  }
+}

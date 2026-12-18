@@ -1,0 +1,57 @@
+# dsh-deepweb-chat：插入一个独立 preset（id: deepweb-chat，界面显示「聊天模式」）
+# 专属于聊天模式的插件只在 preset scope 中加载，主模式不会注册这些工具。
+- insert:
+    - id: preset-deepweb-chat
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: deepweb-chat
+        name: 聊天模式
+        description: 独立记忆的聊天模式：读屏 OCR、摘要入库，不读写主鲸鱼娘的长期记忆
+        order: 6
+        plugins:
+          - id: optional-working-directory-context
+            name: '@deepseek-ai/dsh-working-directory-context'
+            config:
+              required: false
+          - id: latest-reminder
+            name: '@deepseek-ai/dsh-latest-reminder'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow:
+                - web_search
+                - web_fetch
+                - screen_read
+                - chat_transcript_append
+                - chat_transcript_read
+                - chat_memory_save
+                - chat_memory_recall
+                - chat_memory_list
+                - chat_memory_get
+                - chat_memory_forget
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: deepweb-chat
+            name: dsh-deepweb-chat
+            config:
+              enabled: true
+              # 留空即使用 $DSH_HOME/whale-chat-memory
+              storeDir: ''
+              maxPromptChars: 3200
+              promptOrder: 860
+              recentLimit: 8
+              ocrLang: zh-Hans-CN
+              python: ''
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
