@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Chat mode · screen digests with isolated memory",
-    "description": "Adds an isolated Chat mode preset: local screen OCR reads visible DeepSeek web chats, then saves summaries into its own memory store ($DSH_HOME/whale-chat-memory). It only reads pixels visible on screen, never calls private chat APIs, and leaves the main whale memory untouched."
+    "title": "Chat mode · strict-privacy screen digests with isolated memory",
+    "description": "Adds an isolated Chat mode preset: only allowlisted browser windows can be captured, OCR runs locally, sensitive text is redacted before reaching the model or any record, and screenshots are not persisted by default. Summaries go to a dedicated store ($DSH_HOME/whale-chat-memory) isolated from the main memory. Supports DSH 0.2.x and 0.3.x compatibility lines."
   }
 }

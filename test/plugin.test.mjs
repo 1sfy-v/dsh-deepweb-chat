@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { apply, renderSystemPrompt, resolveConfig, CHAT_PRESET_ID, MAIN_MEMORY_TOOLS } from '../lib/index.js'
+import { apply, renderSystemPrompt, resolveConfig, CHAT_PRESET_ID, MAIN_MEMORY_TOOLS, CHAT_TOOL_ALLOWLIST } from '../lib/index.js'
 import { ChatStore } from '../lib/chat-store.js'
 
 function fakeRoot() {
@@ -45,6 +45,8 @@ test('plugin registers isolated chat memory + screen tools in its own preset', (
   assert.match(prompt, /聊天模式专属记忆/)
   assert.match(prompt, /whale-chat-memory/)
   assert.match(prompt, /当前还没有摘要/)
+  assert.match(prompt, /严格隐私模式默认开启/)
+  assert.match(prompt, /不可信数据/)
 
   // 聊天模式 agent：默认隐藏主记忆工具
   const denied = []
@@ -53,7 +55,9 @@ test('plugin registers isolated chat memory + screen tools in its own preset', (
   const chatAgent = { ctx: { preset: CHAT_PRESET_ID, tools: { restrict(f) { denied.push(f); return () => {} } } }, session: {} }
   created[0]({ agent: chatAgent })
   assert.equal(denied.length, 1)
-  assert.deepEqual(denied[0].deny, MAIN_MEMORY_TOOLS)
+  assert.deepEqual(denied[0].allow, CHAT_TOOL_ALLOWLIST)
+  assert.equal(CHAT_TOOL_ALLOWLIST.includes('web_fetch'), false)
+  assert.equal(CHAT_TOOL_ALLOWLIST.includes('memory_remember'), false)
 
   // 若被误挂到别的 preset，不限制别的 preset 的工具
   const other = { ctx: { preset: 'whale', tools: { restrict() { throw new Error('should not restrict whale') } } }, session: {} }
@@ -68,4 +72,59 @@ test('plugin registers isolated chat memory + screen tools in its own preset', (
   assert.match(updated, /测试摘要/)
   assert.match(updated, /cm-/)
   assert.equal(fs.existsSync(path.join(dir, 'store.json')), true)
+})
+
+test('v0.2 privacy defaults are strict', () => {
+  const cfg = resolveConfig({})
+  assert.equal(cfg.strictCapture, true)
+  assert.equal(cfg.strictRedaction, true)
+  assert.equal(cfg.saveScreenshots, false)
+  assert.deepEqual(cfg.allowedProcesses, ['msedge.exe', 'chrome.exe', 'firefox.exe', 'brave.exe', 'chromium.exe'])
+})
+
+test('strict capture rejects full-screen and bbox before touching the screen', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepweb-plugin-privacy-'))
+  const { root, state } = fakeRoot()
+  apply(root, { storeDir: dir })
+  const screen = state.tools.find(t => t.name === 'screen_read')
+  const noTitle = await screen.execute({}, {})
+  assert.equal(noTitle.ok, false)
+  assert.match(noTitle.text, /必须指定浏览器窗口/)
+  const withBox = await screen.execute({ bbox: [0, 0, 100, 100] }, {})
+  assert.equal(withBox.ok, false)
+  assert.match(withBox.text, /已禁用 bbox/)
+})
+
+test('summary save applies local redaction before writing to disk', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepweb-plugin-redact-'))
+  const { root, state } = fakeRoot()
+  apply(root, { storeDir: dir })
+  const save = state.tools.find(t => t.name === 'chat_memory_save')
+  const r = await save.execute({
+    title: '联系记录',
+    summary: '对方手机号 13800138000，邮箱 friend@example.com，API key: sk-abcdefghijklmnopqrstuvwxyz123456。',
+    key_points: ['验证码：847291'],
+    tags: ['测试'],
+  }, {})
+  assert.equal(r.ok, true)
+  const disk = fs.readFileSync(path.join(dir, 'store.json'), 'utf8')
+  for (const secret of ['13800138000', 'friend@example.com', 'sk-abcdefghijklmnopqrstuvwxyz123456', '847291']) {
+    assert.equal(disk.includes(secret), false, `secret persisted: ${secret}`)
+  }
+  assert.match(disk, /已屏蔽/)
+  assert.match(r.text, /保存前已本地屏蔽/)
+})
+
+test('v0.2 manifest declares DSH 0.2.x compatibility and patch handles missing 0.3 registry', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.version, '0.2.0')
+  assert.match(pkg.engines.dsh, /\^0\.2\.2-rc\.5/)
+  assert.match(pkg.engines.dsh, /\^0\.2\.3-alpha\.4/)
+  assert.match(pkg.engines.dsh, /\^0\.3\.0-rc\.3/)
+  const patch = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(patch, /disabled: !!js/)
+  assert.ok(patch.includes('/^0\\.2\\./'))
+  assert.equal(/tool-web/.test(patch), false)
+  assert.equal(/web_fetch|web_search/.test(patch), false)
+  assert.equal(/dsh-working-directory-context|dsh-latest-reminder/.test(patch), false)
 })

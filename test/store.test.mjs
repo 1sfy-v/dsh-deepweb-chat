@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ChatStore, mergeTranscriptLines, normalizeOcrText } from '../lib/chat-store.js'
+import { ChatStore, mergeTranscriptLines, normalizeOcrText, resolveDshHome } from '../lib/chat-store.js'
 
 function tempStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepweb-chat-test-'))
@@ -96,4 +96,33 @@ test('path traversal transcript ids are rejected', () => {
   const { store } = tempStore()
   assert.equal(store.getTranscript('../../whale-memory/store'), null)
   assert.equal(store.transcriptPath('../evil'), null)
+})
+
+test('dedicated store marker rejects foreign or corrupt store files', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepweb-chat-foreign-'))
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ kind: 'some-other-plugin', summaries: [] }))
+  assert.throws(() => new ChatStore({ dir }), /不属于 dsh-deepweb-chat/)
+  fs.writeFileSync(path.join(dir, 'store.json'), '{not json')
+  assert.throws(() => new ChatStore({ dir }), /损坏/)
+})
+
+test('main whale-memory directory cannot be used as the chat store', () => {
+  const home = resolveDshHome()
+  assert.throws(() => new ChatStore({ dir: path.join(home, 'whale-memory') }), /不能指向主记忆目录/)
+  assert.throws(() => new ChatStore({ dir: path.join(home, 'whale-memory', 'sub') }), /不能指向主记忆目录/)
+})
+
+test('dropping a transcript also removes its unreferenced frame and screenshot files', () => {
+  const { dir, store } = tempStore()
+  const tr = store.createTranscript({ title: '清理测试' })
+  const frameId = 'fr-cleanup-test'
+  const shot = path.join(store.shotDir, `${frameId}.png`)
+  fs.writeFileSync(shot, 'fake-png')
+  store.saveFrame({ frameId, text: '已脱敏', screenshotPath: shot })
+  store.appendTranscript(tr.id, { text: '一行', frameId })
+  const summary = store.saveSummary({ title: '清理测试', summary: '摘要', transcriptId: tr.id })
+  const r = store.forget(summary.entry.id, { dropTranscript: true })
+  assert.equal(r.droppedTranscript, true)
+  assert.equal(fs.existsSync(shot), false)
+  assert.equal(fs.existsSync(path.join(store.frameDir, `${frameId}.json`)), false)
 })

@@ -6,21 +6,16 @@
       config:
         id: deepweb-chat
         name: 聊天模式
-        description: 独立记忆的聊天模式：读屏 OCR、摘要入库，不读写主鲸鱼娘的长期记忆
+        description: 独立记忆的聊天模式：严格白名单读屏、本地敏感信息屏蔽、摘要入库，与主模式长期记忆隔离
         order: 6
         plugins:
-          - id: optional-working-directory-context
-            name: '@deepseek-ai/dsh-working-directory-context'
-            config:
-              required: false
-          - id: latest-reminder
-            name: '@deepseek-ai/dsh-latest-reminder'
+          # 0.3 起才需要显式挂原生注册表；DSH 0.2.x 的 dsh-tools 自己就是注册表，
+          # 而且旧客户端没有这个包，所以在 0.2 上禁用本行以免启动失败。
           - id: tool-registry-native
             name: '@deepseek-ai/dsh-tool-registry-native'
+            disabled: !!js (() => { try { if (typeof process.getBuiltinModule !== 'function') return true; const fs = process.getBuiltinModule('node:fs'); const path = process.getBuiltinModule('node:path'); const p = JSON.parse(fs.readFileSync(path.join(process.env.DSH_INSTALL_DIR, 'package.json'), 'utf8')); return /^0\.2\./.test(String(p.version)); } catch { return true; } })()
             config:
               allow:
-                - web_search
-                - web_fetch
                 - screen_read
                 - chat_transcript_append
                 - chat_transcript_read
@@ -29,11 +24,6 @@
                 - chat_memory_list
                 - chat_memory_get
                 - chat_memory_forget
-          - id: tool-web
-            name: '@deepseek-ai/dsh-tool-web'
-            config:
-              fetch: true
-              searchTimeoutMs: 60000
           - id: deepweb-chat
             name: dsh-deepweb-chat
             config:
@@ -45,6 +35,16 @@
               recentLimit: 8
               ocrLang: zh-Hans-CN
               python: ''
+              # v0.2 严格隐私默认值
+              strictCapture: true
+              allowedProcesses:
+                - msedge.exe
+                - chrome.exe
+                - firefox.exe
+                - brave.exe
+                - chromium.exe
+              strictRedaction: true
+              saveScreenshots: false
           - id: compaction
             name: cordis:group
             group: true

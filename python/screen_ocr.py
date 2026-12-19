@@ -74,6 +74,27 @@ def virtual_screen_rect():
 
 def list_visible_windows():
     user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+    def process_name(hwnd):
+        try:
+            pid = wt.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+            if not h:
+                return ""
+            try:
+                buf = ctypes.create_unicode_buffer(2048)
+                size = wt.DWORD(len(buf))
+                if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                    return Path(buf.value).name.lower()
+            finally:
+                kernel32.CloseHandle(h)
+        except Exception:
+            pass
+        return ""
+
     out = []
     EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
 
@@ -92,6 +113,7 @@ def list_visible_windows():
             out.append({
                 "hwnd": int(hwnd),
                 "title": buf.value,
+                "process": process_name(hwnd),
                 "rect": [int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)],
             })
         except Exception:
@@ -112,29 +134,35 @@ def intersect_rect(a, b):
     return [l, t, r, btm]
 
 
-def resolve_capture_rect(window_title=None, bbox=None):
+def resolve_capture_rect(window_title=None, bbox=None, allowed_processes=None):
     vs = virtual_screen_rect()
     if window_title:
         needle = window_title.casefold()
         wins = list_visible_windows()
+        allowed = {p.strip().lower() for p in (allowed_processes or []) if p.strip()}
         matches = []
         for w in wins:
+            if allowed and w.get("process", "").lower() not in allowed:
+                continue
             if needle in w["title"].casefold():
                 vis = intersect_rect(w["rect"], vs)
                 if vis:
                     area = (vis[2] - vis[0]) * (vis[3] - vis[1])
                     matches.append((area, w, vis))
         if not matches:
-            titles = [w["title"][:120] for w in wins[:25] if w["title"].strip()]
+            titles = [f'{w["title"][:90]} ({w.get("process", "")})' for w in wins[:25]
+                      if w["title"].strip() and (not allowed or w.get("process", "").lower() in allowed)]
             raise RuntimeError(
-                "没有找到可见且未最小化的窗口，标题需包含："
+                "没有找到可见、未最小化且进程在白名单内的窗口，标题需包含："
                 + window_title
-                + "。当前可见窗口："
+                + "。允许的进程："
+                + ", ".join(sorted(allowed))
+                + "；当前匹配进程的可见窗口："
                 + " | ".join(titles)
             )
         matches.sort(key=lambda x: x[0], reverse=True)
         _area, w, vis = matches[0]
-        return vis, w["title"]
+        return vis, w["title"], w.get("process", "")
     if bbox:
         raw = [int(round(float(x))) for x in bbox]
         if len(raw) != 4 or raw[2] <= raw[0] or raw[3] <= raw[1]:
@@ -142,8 +170,8 @@ def resolve_capture_rect(window_title=None, bbox=None):
         vis = intersect_rect(raw, vs)
         if not vis:
             raise RuntimeError(f"bbox {raw} 不在虚拟屏幕 {vs} 内。")
-        return vis, None
-    return vs, None
+        return vis, None, ""
+    return vs, None, ""
 
 
 def _is_cjk_ideograph(ch):
@@ -245,7 +273,8 @@ def cmd_capture(args):
     if OcrEngine is None:
         raise RuntimeError("缺少 winsdk（Windows OCR）。请运行 scripts/install-python-deps.ps1。导入错误：" + str(_WINSDK_IMPORT_ERROR))
     enable_dpi_awareness()
-    rect, matched_title = resolve_capture_rect(args.window, args.bbox)
+    allowed_processes = [x.strip() for x in (getattr(args, "allow_processes", "") or "").split(",") if x.strip()]
+    rect, matched_title, matched_process = resolve_capture_rect(args.window, args.bbox, allowed_processes)
     img = ImageGrab.grab(bbox=tuple(rect), all_screens=True)
     if img is None or img.width <= 1 or img.height <= 1:
         raise RuntimeError("截屏失败：得到的图像为空。")
@@ -278,6 +307,7 @@ def cmd_capture(args):
         "width": int(img.width),
         "height": int(img.height),
         "window_title": matched_title,
+        "process_name": matched_process,
         "requested_window": args.window,
         "engine": "Windows.Media.Ocr",
         "engine_language": recognized["engine_language"],
@@ -325,6 +355,7 @@ def main():
     cap.add_argument("--bbox", default=None)
     cap.add_argument("--lang", default="zh-Hans-CN")
     cap.add_argument("--out", default=None)
+    cap.add_argument("--allow-processes", default="")
     cap.add_argument("--json", action="store_true")
 
     ocr = sub.add_parser("ocr-image")

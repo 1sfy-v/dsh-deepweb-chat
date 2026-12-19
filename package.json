@@ -1,6 +1,6 @@
 {
   "name": "dsh-deepweb-chat",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DSH Chat mode preset: local screen OCR for visible DeepSeek web chats, deduplicated raw transcripts, and an isolated summary memory store.",
   "type": "module",
   "main": "lib/index.js",
@@ -35,7 +35,7 @@
     }
   },
   "engines": {
-    "dsh": "^0.3.0-rc.4"
+    "dsh": "^0.2.2-rc.5 || ^0.2.3-alpha.4 || ^0.3.0-rc.3"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"
